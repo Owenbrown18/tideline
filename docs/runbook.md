@@ -76,8 +76,17 @@ start of every run:
 
 ```bash
 aws ssm put-parameter --name /sitewatch/sites_yaml --type SecureString --overwrite \
-  --value "$(cat sites.yaml)"
+  --value "$(grep -v '^[[:space:]]*#' sites.yaml)"
 ```
+
+The comment lines stay in the file and are left out of the push: a standard
+parameter holds at most 4,096 characters, and on Dec 3 2026 the file reached
+4,101 with them (2,388 without). Kathleen Collins and Pinto Goods & Refillery
+sat in the file but not in production for days because of it, until Alli Brodie
+Art's launch pushed all three. Check what's live with
+`aws ssm get-parameter --name /sitewatch/sites_yaml --with-decryption --query Parameter.Value --output text`.
+Past about 4,000 characters without comments (roughly 30 sites), the parameter
+needs the advanced tier (`--tier Advanced`, $0.05 a month): Owen's call.
 
 It takes effect at the next run; run now (above) to apply it straight away.
 
