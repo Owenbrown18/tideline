@@ -170,8 +170,27 @@ def _fingerprint(path: Path) -> tuple[int, int] | None:
     return stat.st_size, stat.st_mtime_ns
 
 
+def _ensure_event_loop() -> None:
+    """Give the thread an event loop again if asyncio.run has taken it away.
+
+    Mangum runs every request on the thread's current loop, which it sets up
+    once, when the container builds the app. asyncio.run closes its own loop and
+    leaves the thread with none, so in the demo, a warm container that had
+    served a page and then ran the daily rebuild failed every page after it
+    ("There is no current event loop", a 502) until AWS recycled the container.
+    Seen on Dec 4 2026, right after a rebuild.
+    """
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = None
+    if loop is None or loop.is_closed():
+        asyncio.set_event_loop(asyncio.new_event_loop())
+
+
 def web_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     handler, store = _web_app()
+    _ensure_event_loop()
     store.download()  # only transfers anything when the file changed
     before = _fingerprint(store.path)
     response: dict[str, Any] = handler(event, context)

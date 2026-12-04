@@ -50,10 +50,27 @@ From the laptop, with a clean git tree:
 scripts/deploy.sh
 ```
 
-It builds the arm64 image, pushes it to ECR tagged with the commit, points both
-functions at it, applies any new migration, and checks `/healthz`. The GitHub
-Actions workflow (`.github/workflows/deploy.yml`) does the same on every push to
-`main`, once Actions is enabled on the account.
+Sign in first if the SSO session has lapsed (it lasts 8 hours):
+`aws sso login --profile sitewatch`, then Allow in the browser.
+
+It builds the arm64 image, pushes it to ECR tagged with the commit, points the
+three functions at it (run, web, demo), applies any new migration to the real
+database, rebuilds the demo's database with the new code (about a minute: the
+migrate never touches `showcase.db`, so without this a change to the database's
+shape breaks every demo page until the 6:00 rebuild, as it did on Dec 4 2026),
+then checks both `/healthz` addresses and the demo's front page. `/healthz`
+never reads a database; the demo page does, so a deploy that breaks the pages
+fails here.
+
+The GitHub Actions workflow (`.github/workflows/deploy.yml`) has the same steps
+and starts on every push to `main`, but AWS refuses its sign-in: on Dec 4 2026
+the "Assume the deploy role (OIDC)" step retried for two minutes and was
+cancelled, as on Oct 1. The role, the OIDC provider and the trust
+(`repo:Owenbrown18/tideline:ref:refs/heads/main`) all exist, so the cause is
+still to find (the step only prints AWS's reason when it gives up). Until then,
+cancel that run after a push (`gh run cancel <id>`) so it can't overlap the
+laptop deploy, and deploy from the laptop. CI (the tests and the image build)
+runs on GitHub and passes.
 
 ## Roll back
 Point both functions at an earlier image (ECR keeps the last 3):
@@ -69,6 +86,10 @@ done
 
 A migration is not undone by this; so far every migration only adds things, so
 older code keeps working against a newer database.
+
+Rolling back past b42e805 (Dec 4 2026)? Take `care_plan` and `site_editor` out
+of the site list and push it first: older code refuses both fields ("Change the
+site list"). The demo can stay on the newer image.
 
 ## Change the site list
 **Every live site OBdesign hosts is on the list, care plan or not** (Hosting &
@@ -90,12 +111,14 @@ side"; both optional):
 `care_plan` defaults to false and `site_editor` to true. Change `care_plan` the
 day a client joins or leaves the plan.
 
-**Only after the Dec 3 2026 code is deployed** may the list carry either field:
-the code before it refuses any field it doesn't know, so the whole run would
-fail (the "run failed" alarm). Once it is deployed, add `site_editor: false` to
-the four sites with no editor (Adrienne Hughes, Maid In Victoria, Suzanne Gay
-Music, Nicol Construction) and `care_plan: true` for anyone on the plan, then
-push the list.
+The code that reads them went live on Dec 4 2026 (b42e805), and the list
+pushed that night (version 9) marks the four sites with no editor of their own:
+Adrienne Hughes, Maid In Victoria, Suzanne Gay Music and Nicol Construction.
+Nobody was on the care plan yet. A run copies both fields into the database
+(the API's `care_plan`), so a change shows there from the next run. An image
+from before Dec 4 refuses any field it doesn't know, so after a roll back past
+b42e805, take both fields out of the list before the next run, or the whole run
+fails (the "run failed" alarm).
 
 `sites.yaml` is not in git. Production reads it from Parameter Store at the
 start of every run:
@@ -107,7 +130,8 @@ aws ssm put-parameter --name /sitewatch/sites_yaml --type SecureString --overwri
 
 The comment lines stay in the file and are left out of the push: a standard
 parameter holds at most 4,096 characters, and on Dec 3 2026 the file reached
-4,101 with them (2,388 without; 2,847 at 22 sites the same evening). Kathleen Collins and Pinto Goods & Refillery
+4,101 with them (2,388 without; 2,847 at 22 sites the same evening; 2,939 with the
+`site_editor` lines on Dec 4). Kathleen Collins and Pinto Goods & Refillery
 sat in the file but not in production for days because of it, until Alli Brodie
 Art's launch pushed all three. Check what's live with
 `aws ssm get-parameter --name /sitewatch/sites_yaml --with-decryption --query Parameter.Value --output text`.

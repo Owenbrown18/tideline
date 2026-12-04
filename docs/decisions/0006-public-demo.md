@@ -23,7 +23,12 @@ spoofed, a broken contact form). Screenshots alone don't show that it is real.
 - **Its own role,** which can read and write `showcase.db` and nothing else: no
   real database, no secrets, no email.
 - **Rebuilt every morning** by the scheduler, so "Checked 3 days ago" and "Next
-  check" are always current.
+  check" are always current. Also rebuilt by every deploy (added 2026-12-04):
+  the migrate step only reaches the real database, so the first database change
+  after this decision (b42e805) left the demo answering 500 until it was rebuilt
+  by hand. The same night showed a warm container that had served pages and then
+  rebuilt could serve none after it, until `web_handler` started giving the
+  thread a fresh event loop (`_ensure_event_loop`).
 - **Its own address,** tideline.obwebdesign.ca, through its own CloudFront
   distribution.
 

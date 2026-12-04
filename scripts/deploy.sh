@@ -41,11 +41,26 @@ aws lambda invoke --function-name tideline-run --cli-binary-format raw-in-base64
   --payload '{"task":"migrate"}' "$out" --query FunctionError --output text | grep -qv Unhandled
 cat "$out"; echo
 
+# The demo keeps its own database (showcase.db), which the migrate above never
+# touches. Rebuild it with the new code now: otherwise a change to the
+# database's shape breaks the demo until the 6:00 rebuild (Dec 4 2026: every
+# page answered 500 until it was rebuilt by hand). It takes about a minute.
+if aws lambda get-function --function-name tideline-demo >/dev/null 2>&1; then
+  log rebuild_demo
+  aws lambda invoke --function-name tideline-demo --cli-binary-format raw-in-base64-out \
+    --cli-read-timeout 300 --payload '{"task":"showcase"}' "$out" \
+    --query FunctionError --output text | grep -qv Unhandled
+  cat "$out"; echo
+fi
+
 log health
 # Fixed addresses rather than `terraform output`, so a deploy works from any
 # checkout, including a fresh worktree where Terraform was never initialised.
-for url in "${DASHBOARD_URL:-https://status.obwebdesign.ca/}" "${DEMO_URL:-https://tideline.obwebdesign.ca/}"; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "${url}healthz")
-  [ "$code" = 200 ] || { echo "${url}healthz answered $code" >&2; exit 1; }
+demo="${DEMO_URL:-https://tideline.obwebdesign.ca/}"
+for url in "${DASHBOARD_URL:-https://status.obwebdesign.ca/}healthz" "${demo}healthz" "$demo"; do
+  # /healthz never reads the database; the demo's front page, which needs no
+  # sign-in, does, so a deploy that breaks the pages can't pass (Dec 4 2026).
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+  [ "$code" = 200 ] || { echo "$url answered $code" >&2; exit 1; }
 done
 log done

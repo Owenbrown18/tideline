@@ -1,9 +1,11 @@
 name: Deploy
 
-# On every push to main: build the arm64 image, push it to ECR, point both
-# Lambda functions at it, and apply any new database migration. No AWS keys:
-# the job assumes an IAM role through GitHub's OIDC token
-# (infra/github_oidc.tf). scripts/deploy.sh does the same from the laptop.
+# On every push to main: build the arm64 image, push it to ECR, point the
+# three Lambda functions at it, apply any new database migration and rebuild
+# the demo. No AWS keys: the job assumes an IAM role through GitHub's OIDC
+# token (infra/github_oidc.tf). scripts/deploy.sh does the same from the laptop.
+# Until AWS accepts that sign-in (docs/runbook.md, "Deploy"), the laptop is how
+# Tideline deploys.
 
 on:
   push:
@@ -68,8 +70,23 @@ jobs:
           cat out.json
           ! grep -q Unhandled err.txt
 
-      - name: Check the dashboard answers
+      # The demo keeps its own database, which the migrate above never touches:
+      # rebuild it with the new code, or a change to the database's shape breaks
+      # the demo until the 6:00 rebuild (Dec 4 2026). About a minute.
+      - name: Rebuild the demo
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' "${{ vars.DASHBOARD_URL }}healthz")
-          echo "healthz: $code"
-          test "$code" = 200
+          aws lambda invoke --function-name tideline-demo --cli-binary-format raw-in-base64-out \
+            --cli-read-timeout 300 --payload '{"task":"showcase"}' out.json \
+            --query FunctionError --output text | tee err.txt
+          cat out.json
+          ! grep -q Unhandled err.txt
+
+      # Fixed addresses, as scripts/deploy.sh. /healthz never reads the database;
+      # the demo's front page, which needs no sign-in, does.
+      - name: Check the dashboard and the demo answer
+        run: |
+          for url in https://status.obwebdesign.ca/healthz https://tideline.obwebdesign.ca/healthz https://tideline.obwebdesign.ca/; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+            echo "$url: $code"
+            test "$code" = 200
+          done

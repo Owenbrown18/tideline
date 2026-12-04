@@ -91,3 +91,53 @@ def test_the_daily_rebuild_uploads_a_fresh_showcase(monkeypatch, tmp_path):
         assert s3.head_object(Bucket="demo-bucket", Key="showcase.db")["ContentLength"] > 0
     get_settings.cache_clear()
     Path("/tmp/showcase-build.db").unlink(missing_ok=True)
+
+
+def _page(path: str) -> dict:
+    """A Lambda function URL request for a demo page, as CloudFront passes it on."""
+    return {
+        "version": "2.0",
+        "rawPath": path,
+        "rawQueryString": "",
+        "headers": {"host": "demo.lambda-url.ca-central-1.on.aws", "accept": "text/html"},
+        "requestContext": {"http": {"method": "GET", "path": path, "sourceIp": "1.2.3.4"}},
+        "isBase64Encoded": False,
+    }
+
+
+def test_pages_still_load_after_a_rebuild_in_the_same_container(monkeypatch, tmp_path):
+    """Dec 4 2026: a warm demo container that had served a page, then ran the
+    rebuild, answered every later page with a 502 ("There is no current event
+    loop"). Mangum sets its event loop up once, when the app is built; the
+    rebuild's asyncio.run closes its own loop and leaves the thread with none."""
+    from tideline import aws_lambda
+
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        monkeypatch.setenv(name, "testing")
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.setenv("TIDELINE_DEMO_MODE", "true")
+    monkeypatch.setenv("TIDELINE_DB_BUCKET", "demo-bucket")
+    monkeypatch.setenv("TIDELINE_DB_KEY", "showcase.db")
+    monkeypatch.setenv("TIDELINE_DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/served.db")
+    monkeypatch.setenv("TIDELINE_SHOWCASE_PACE", "0")
+    aws_lambda._web.clear()
+    get_settings.cache_clear()
+    try:
+        with mock_aws():
+            boto3.client("s3", region_name="ca-central-1").create_bucket(
+                Bucket="demo-bucket",
+                CreateBucketConfiguration={"LocationConstraint": "ca-central-1"},
+            )
+            aws_lambda.demo_handler({"task": "showcase"}, None)
+            first = aws_lambda.demo_handler(_page("/"), None)
+            assert first["statusCode"] == 200
+
+            aws_lambda.demo_handler({"task": "showcase"}, None)  # the next morning
+            for path in ("/", "/incidents/view", "/sites/1/view"):
+                page = aws_lambda.demo_handler(_page(path), None)
+                assert page["statusCode"] == 200, path
+                assert "Live demo." in page["body"]
+    finally:
+        aws_lambda._web.clear()
+        get_settings.cache_clear()
+        Path("/tmp/showcase-build.db").unlink(missing_ok=True)

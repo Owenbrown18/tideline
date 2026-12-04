@@ -68,5 +68,7 @@ doing unpaid work for the client's side by default, or forgets to tell them.
   plan, is headed "The fix, if you do it".
 - The API gains `side` on checks and incidents and `care_plan` on sites, for
   scripts such as the client dashboard's "Your numbers".
-- The site list can't carry the new fields until this code is deployed: the
-  previous code refuses unknown fields (docs/runbook.md, "Change the site list").
+- The site list could carry the new fields only once this code was deployed,
+  because the previous code refuses unknown fields. Deployed Dec 4 2026
+  (b42e805); the list pushed that night marks the four sites with no editor
+  (docs/runbook.md, "Change the site list").

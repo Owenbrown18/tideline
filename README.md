@@ -4,9 +4,9 @@
 
 It is a Python service on AWS Lambda, built as a container image, with Terraform, tests, structured logs, metrics and an alarm. It costs well under USD 1 a month. Its working name was Sitewatch; [docs/brand.md](docs/brand.md) explains the rename.
 
-> **Status (2026-12-03): live on AWS Lambda.** https://status.obwebdesign.ca/ (sign-in required) watches every live site OBdesign hosts, care plan or not: 22 sites with 173 checks across 8 kinds. A full run takes about 21 seconds on Lambda (measured at 11 sites). 454 tests, passing locally (2026-12-03).
+> **Status (2026-12-04): live on AWS Lambda.** https://status.obwebdesign.ca/ (sign-in required) watches every live site OBdesign hosts, care plan or not: 22 sites with 173 checks across 8 kinds. Every problem says whose side it is on, with a heads-up drafted for Owen to send when it's the client's (deployed 2026-12-04, b42e805). A full run takes about 21 seconds on Lambda (measured at 11 sites). 455 tests, passing locally and on GitHub Actions (2026-12-04). Deploys run from the laptop (`scripts/deploy.sh`): GitHub's deploy can't sign in to AWS yet (docs/runbook.md, "Deploy").
 >
-> **Dec 3 2026, step 4 of the Hosting & Handover Plan:** every problem is sorted onto Owen's side (hosting, his accounts, the site he built: fixed free) or the client's (their domain, email, DNS, links to other sites). On the care plan Owen fixes their side too; without it, Tideline drafts a short heads-up for Owen to send himself. See "Whose side" in section 3 and [decision 0007](docs/decisions/0007-whose-side-and-the-heads-up.md). Built and tested; **deployed when Owen says "Push it"** (runbook, "Deploy").
+> **Dec 3 2026, step 4 of the Hosting & Handover Plan:** every problem is sorted onto Owen's side (hosting, his accounts, the site he built: fixed free) or the client's (their domain, email, DNS, links to other sites). On the care plan Owen fixes their side too; without it, Tideline drafts a short heads-up for Owen to send himself. See "Whose side" in section 3 and [decision 0007](docs/decisions/0007-whose-side-and-the-heads-up.md). Deployed 2026-12-04 on Owen's go-ahead; the site list marks the four sites with no editor of their own (runbook, "Change the site list").
 >
 > **History:** version 1 (2026-09-17) ran every 5 minutes on an always-on EC2 server with Postgres, about USD 20 a month. Owen only needs a twice-monthly check and a monthly report, so on 2026-09-18 it moved to Lambda, a scheduler and a SQLite file in S3 ([decision 0005](docs/decisions/0005-serverless-twice-monthly.md)). The server-era milestones below are kept as they happened.
 >
@@ -177,7 +177,7 @@ Everything except `/healthz`, `/login` and the stylesheet requires auth: a beare
 | Compute | Two Lambda functions | See [decision 0005](docs/decisions/0005-serverless-twice-monthly.md). |
 | HTTPS | CloudFront + an ACM certificate | A Lambda function URL cannot have a custom domain; CloudFront holds the certificate for `status.obwebdesign.ca` and passes requests through, uncached. |
 | Infra as code | Terraform (state in S3) | Every AWS resource is reproducible and reviewable. No clicking around the console. |
-| CI/CD | GitHub Actions, AWS access via OIDC; `scripts/deploy.sh` from the laptop | Build, push to ECR, point both functions at the new image, migrate, health-check. No long-lived AWS keys anywhere. |
+| CI/CD | GitHub Actions, AWS access via OIDC; `scripts/deploy.sh` from the laptop | Build, push to ECR, point the three functions at the new image, migrate, rebuild the demo, check `/healthz` and a demo page. No long-lived AWS keys anywhere. |
 | Logs | JSON to stdout → CloudWatch Logs | Searchable, structured, one line per check result. |
 | Metrics | CloudWatch Embedded Metric Format | `checks_run`, `check_failures`, `check_errors`, `open_incidents` per run, written as log lines that CloudWatch turns into metrics. |
 | Alarms | CloudWatch Alarm → SNS email | One alarm: the scheduled run raised an error. A budget alert at USD 3 a month. |
@@ -249,7 +249,7 @@ tideline/
     decisions/              short ADRs
   .github/workflows/
     ci.yml                  ruff, mypy, pytest, the demo, and the image, on every push/PR
-    deploy.yml              on main: build, push to ECR, update both functions, migrate, health-check
+    deploy.yml              on main: build, push to ECR, update the functions, migrate, rebuild the demo, health-check
 ```
 
 The real site list lives in the database (seeded from a git-ignored `sites.yaml`; `sites.example.yaml` is committed), so the repo can be public without publishing client configuration.
@@ -283,7 +283,7 @@ Each milestone ends with something working and verified, not "code written". Wor
 - Terraform: security group, EC2 (Amazon Linux 2023, Docker installed by user-data), instance role, ECR, S3 backup bucket, SSM parameters, GitHub OIDC role.
 - `deploy.yml`: build, push, SSM deploy, health-check, roll back on failure.
 - Caddy serving `status.obwebdesign.ca` over HTTPS (one DNS record at the obwebdesign.ca DNS host). **Done 2026-09-17**: A record at Hostinger to 15.175.12.202, certificate from Let's Encrypt over the http-01 challenge.
-- Done when: a push to `main` goes live without touching the server, and a deliberately broken build rolls back by itself. **Rollback verified 2026-09-17** (broken image, health check failed, previous tag restored automatically). The push-to-deploy half needs GitHub Actions enabled on the account.
+- Done when: a push to `main` goes live without touching the server, and a deliberately broken build rolls back by itself. **Rollback verified 2026-09-17** (broken image, health check failed, previous tag restored automatically). The push-to-deploy half still waits: Actions runs CI, but AWS refuses the deploy role's OIDC sign-in (seen 2026-10-01 and 2026-12-04; docs/runbook.md, "Deploy").
 
 **M4: Alerts and observability** (done 2026-09-17)
 - SES domain identity and DKIM, alert emails (open, reminder, resolved).
