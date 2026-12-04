@@ -1,10 +1,12 @@
 # Tideline
 
-**A monitoring service for every website OBdesign runs.** It checks each live client site on the 1st and 15th of every month, notices what has broken or is about to (a lapsing domain, an expiring certificate, a dead contact form), tells Owen, and sends him a report per site to forward to the client.
+**A monitoring service for every website OBdesign runs.** It checks each live client site on the 1st and 15th of every month, notices what has broken or is about to (a lapsing domain, an expiring certificate, a dead contact form), tells Owen whose side each problem is on, drafts the heads-up he can send a client when it is theirs, and sends him a report per site to forward to the client.
 
 It is a Python service on AWS Lambda, built as a container image, with Terraform, tests, structured logs, metrics and an alarm. It costs well under USD 1 a month. Its working name was Sitewatch; [docs/brand.md](docs/brand.md) explains the rename.
 
-> **Status (2026-09-18): live on AWS Lambda.** https://status.obwebdesign.ca/ (sign-in required) watches 11 sites with 86 checks across 8 kinds. A full run takes about 21 seconds on Lambda. 378 tests, passing on GitHub Actions (2026-09-30).
+> **Status (2026-12-03): live on AWS Lambda.** https://status.obwebdesign.ca/ (sign-in required) watches every live site OBdesign hosts, care plan or not: 22 sites with 173 checks across 8 kinds. A full run takes about 21 seconds on Lambda (measured at 11 sites). 454 tests, passing locally (2026-12-03).
+>
+> **Dec 3 2026, step 4 of the Hosting & Handover Plan:** every problem is sorted onto Owen's side (hosting, his accounts, the site he built: fixed free) or the client's (their domain, email, DNS, links to other sites). On the care plan Owen fixes their side too; without it, Tideline drafts a short heads-up for Owen to send himself. See "Whose side" in section 3 and [decision 0007](docs/decisions/0007-whose-side-and-the-heads-up.md). Built and tested; **deployed when Owen says "Push it"** (runbook, "Deploy").
 >
 > **History:** version 1 (2026-09-17) ran every 5 minutes on an always-on EC2 server with Postgres, about USD 20 a month. Owen only needs a twice-monthly check and a monthly report, so on 2026-09-18 it moved to Lambda, a scheduler and a SQLite file in S3 ([decision 0005](docs/decisions/0005-serverless-twice-monthly.md)). The server-era milestones below are kept as they happened.
 >
@@ -61,7 +63,7 @@ This project turns the whole cluster into things Owen has actually built and run
 
 Every check runs once per run, on the 1st and 15th at 07:00 Pacific.
 
-Seed list, the 11 live sites (from `Career/Master Source.md`): davesbakery.ca, charliesexcavating.ca, ontheroadside.ca, grainconstruction.ca, nicolconstruction.ca, somavictoria.ca, bayviewcottagesaltspring.com, figsandhoney.com, suzannegaymusic.ca, maidinvictoria.ca, adriennehughes.ca.
+**Which sites:** every live site OBdesign hosts, care plan or not, for as long as Owen hosts it (decision 6 of the Hosting & Handover Plan, Dec 3 2026: "it costs us virtually nothing"). The list lives in `sites.yaml` (git-ignored) and Parameter Store; [docs/runbook.md](docs/runbook.md), "Change the site list", says how to add one. It started with 11 sites from `Career/Master Source.md` in September 2026 and holds 22 on Dec 3 2026. A site whose owner left OBdesign's hosting comes off the list (`active: false` keeps its history).
 
 **Not in scope:** Lighthouse or performance scoring. Those numbers are internal-only for OBdesign and never go on a résumé, so they are not a reason to build anything.
 
@@ -97,7 +99,7 @@ Seed list, the 11 live sites (from `Career/Master Source.md`): davesbakery.ca, c
 **One image, two functions.** The same container image runs as both Lambda functions; only the handler differs.
 
 - **tideline-run**: started by EventBridge Scheduler on the 1st and 15th. Downloads the database from S3, applies any new migration, loads the site list from Parameter Store, runs every check (five at a time), updates incidents, summarises the day into `daily_rollups`, uploads the database back, then emails Owen one summary if anything changed. On the 1st it also emails last month's report for every site.
-- **tideline-web**: FastAPI, behind CloudFront. The dashboard is server-rendered (Jinja templates and one stylesheet, no front-end framework and no JavaScript), with a sign-in page. It downloads the database only when it has changed since its last request (S3 ETag). The look, the status shapes and the wording rules are in [docs/brand.md](docs/brand.md).
+- **tideline-web**: FastAPI, behind CloudFront. The dashboard is server-rendered (Jinja templates, one stylesheet and one small script for clickable rows, the report dialog and the heads-up's Copy button; no front-end framework, and every page works without the script), with a sign-in page. It downloads the database only when it has changed since its last request (S3 ETag). The look, the status shapes and the wording rules are in [docs/brand.md](docs/brand.md).
 - **The database** is one SQLite file in S3. Uploads are conditional (S3 If-Match): if the file changed since it was downloaded, the upload is refused rather than silently overwriting it. S3 versioning keeps every earlier copy for 90 days.
 
 ### Incident rules
@@ -111,9 +113,23 @@ Seed list, the 11 live sites (from `Career/Master Source.md`): davesbakery.ca, c
 - DNS drift incidents stay open until Owen accepts the new baseline (the button on the site's page, or `POST /sites/{id}/dns-baseline/accept`).
 - **Tideline never emails a client.** Alerts and monthly reports go to Owen only; he decides what to forward. This matches the vault's standing rule that nothing contacts clients automatically.
 
+### Whose side
+Every problem is on one of two sides ([decision 0007](docs/decisions/0007-whose-side-and-the-heads-up.md), `src/tideline/sides.py`):
+
+| Side | Which checks | What happens |
+|---|---|---|
+| **Your side** (Owen's) | uptime, page content, certificate, contact form, a broken link to one of the site's own pages (`links` fail) | Owen fixes it, free, care plan or not. |
+| **Their side** (the client's) | domain registration, DNS, email authentication, a broken link only to another website (`links` warn) | On the care plan: Owen sorts it for them, included. Without it: Tideline drafts a **heads-up** for Owen to send, and the check's advice is headed "The fix, if you do it" (he can, at $40 an hour). |
+
+- **A heads-up is drafted only when it is worth the client's time** (`src/tideline/heads_up.py`): a domain renewing within 30 days, about to lapse or lapsed (redemption, pending delete, a hold); email failing authentication (two SPF records, over the lookup limit); links to other sites that no longer work. A gap that breaks nothing (no DMARC, no SPF) and a DNS change (most are meant) get none: the page says why, and Owen looks first.
+- **Where it shows:** in the run summary email under the problem (its subject adds "1 heads-up to send"), in a single alert email, and on the site's page in the dashboard with a Copy button. On the overview a warning with a heads-up to send is listed under "Needs you", not in the bundle of warnings that can wait.
+- **The words** are plain-text emails in Owen's voice: what it is, what to do, and that Owen can sort it at $40 an hour. Never a sales pitch, never the care plan, no em dashes ([docs/brand.md](docs/brand.md), "A heads-up to a client"). The registrar is named only when it is the company the client signs in to (GoDaddy, Webnames, Hostinger...); a wholesaler (Open Provider, Tucows, CentralNic) is told to Owen and left out.
+- **Tideline never sends one.** It holds no client email address. Owen adds their name and sends it himself, or doesn't.
+- Per site in `sites.yaml`: `care_plan: true` for a client on the care plan (default false), and `site_editor: false` for a site with no editor of its own (default true), so a links heads-up never sends them to one.
+
 ### Data model
 ```
-sites          id, name, domain, urls (json), expected_text, active, created_at
+sites          id, name, domain, urls (json), expected_text, active, care_plan, site_editor, created_at
 checks         id, site_id, kind, key, interval_seconds, config (json), enabled      (unique site_id, key)
 check_results  id, check_id, started_at, duration_ms, status, detail (json)     (indexed on check_id, started_at)
 incidents      id, check_id, opened_at, resolved_at, severity, summary, last_alerted_at   (one open per check)
@@ -139,6 +155,8 @@ GET  /reports/{site_id}/{yyyy-mm}      monthly report (HTML, also emailed to Owe
 GET  /favicon.svg                      the T. mark, its period in the worst current status
 GET  /login, POST /login, GET /logout  the dashboard's sign-in
 ```
+`GET /sites` and `/sites/{id}` say whether a site is on the care plan (`care_plan`), and each check and incident says whose side it is on (`side`: `owen`, `client`, or null for a passing check), so a script (the client dashboard's "Your numbers") can read both without repeating the rules.
+
 Everything except `/healthz`, `/login` and the stylesheet requires auth: a bearer token for the API, a signed session cookie (from the sign-in page) or basic auth for the dashboard. The dashboard's own "accept DNS" button posts to `/sites/{id}/dns-baseline/accept-form`, which refuses any request that did not come from the dashboard's own origin.
 
 ---
@@ -322,3 +340,4 @@ Version 1 (EC2, 2026-09-17 to 18) cost about USD 20 a month: the instance about 
 2. ~~**Public or private repo.**~~ Decided 2026-09-17: public.
 3. ~~**Dashboard address.**~~ Decided: `status.obwebdesign.ca`. Since 2026-09-18 a CNAME at Hostinger to CloudFront (see docs/runbook.md); version 1's A record to 15.175.12.202 must not remain, because that IP has been released.
 4. ~~**Cost ceiling.**~~ Decided 2026-09-18: under USD 3 a month, checks on the 1st and 15th.
+5. **Where a heads-up lands** (Dec 3 2026, open). Built: Tideline puts it in Owen's run summary and on the dashboard, and he sends it himself. The alternative: a command on the Mac (Tideline's API, then the Gmail API with the outreach token, as `client-news` does) that drafts each heads-up into Owen's Gmail, addressed and named from the client's vault note, for him to read and send. Tideline itself would still hold no client address and send nothing.

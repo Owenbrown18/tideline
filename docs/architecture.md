@@ -26,6 +26,7 @@ EventBridge Scheduler, 1st and 15th, 07:00 Pacific
             │                └─ digest.send(alert); INSERT alerts row
             ├─ after_run(): summarise today into daily_rollups, purge results over 400 days
             ├─ digest.flush(): one email to Owen, only if something changed   notify/digest.py
+            │    └─ describe(alert) → handling(): whose side, the heads-up   notify/base.py, sides.py, heads_up.py
             └─ on the 1st: send_month() emails each site's report             reports/monthly.py
        └─ upload tideline.db to S3, only if nobody changed it meanwhile (If-Match)
 ```
@@ -42,6 +43,24 @@ browser ─► CloudFront (status.obwebdesign.ca, HTTPS) ─► Lambda function 
        │     └─ views.overview(session) → index.html                   api/views.py
        └─ if the request changed data (POST): upload tideline.db (If-Match)
 ```
+
+## Whose side, and the heads-up
+
+`sides.py` and `heads_up.py` are pure functions with no database access, so
+every place that shows a problem works the answer out the same way and a
+changed rule changes them all at once (decision 0007):
+
+```
+handling(kind, status, care_plan=, domain=, summary=, detail=, site_editor=)   sides.py
+  ├─ side_of(kind, status): "owen" or "client" (links split by fail / warn)
+  ├─ Owen's side, or the care plan: a note, no heads-up
+  └─ their side, no plan: heads_up.draft(...) → HeadsUp(subject, body) or None   heads_up.py
+```
+
+Called by `notify/base.py` (each alert, so the run summary and a single alert
+email), `api/views.py` (the site page and the overview's "Needs you", from the
+check's latest result) and `api/queries.py` (`side` for the JSON API). The
+incident row stores no side: `care_plan` and `site_editor` live on `sites`.
 
 ## Why the pieces are split this way
 - **Checks are pure functions of (config, clients).** Everything that touches

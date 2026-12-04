@@ -41,8 +41,21 @@
   </td></tr>
 
   <tr><td style="padding:18px 36px 30px;">
+    {% set h = view.handling %}
+    {% if h %}
+    <p style="margin:0 0 14px;font-family:{{ sans }};font-size:15px;line-height:1.6;color:#3a403e;"><strong style="font-weight:600;color:{{ '#0b1826' if h.side == 'owen' else '#a8740f' }};">{{ h.label }}</strong> ({{ h.area }}). {{ h.note }}{% for fact in h.owen_facts %} {{ fact }}{% endfor %}</p>
+    {% endif %}
     {% if view.guidance %}
-    <p style="margin:0 0 20px;font-family:{{ sans }};font-size:15px;line-height:1.6;color:#3a403e;"><strong style="font-weight:600;color:#1e1e1e;">What to do.</strong> {{ view.guidance }}</p>
+    <p style="margin:0 0 20px;font-family:{{ sans }};font-size:15px;line-height:1.6;color:#3a403e;"><strong style="font-weight:600;color:#1e1e1e;">{{ view.fix_label }}.</strong> {{ view.guidance }}</p>
+    {% endif %}
+    {% if h and h.heads_up %}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;border:1px solid #e3e0d8;border-left:3px solid #a8740f;border-radius:4px;background:#fbfaf7;">
+      <tr><td style="padding:14px 16px;font-family:{{ sans }};font-size:14px;line-height:1.55;color:#1e1e1e;">
+        <div style="{{ label }}padding-bottom:8px;">Heads-up to send · copy it, add their name</div>
+        <p style="margin:0 0 10px;"><strong style="font-weight:600;">Subject:</strong> {{ h.heads_up.subject }}</p>
+        {% for para in h.heads_up.paragraphs %}<p style="margin:0 0 10px;">{% for line in para %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endfor %}
+      </td></tr>
+    </table>
     {% endif %}
     {% if view.link %}
     <table role="presentation" cellpadding="0" cellspacing="0"><tr>

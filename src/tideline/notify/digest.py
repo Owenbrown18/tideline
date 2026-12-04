@@ -18,7 +18,15 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from tideline import brand
 from tideline.config import get_settings
-from tideline.notify.base import AlertMessage, AlertView, Notifier, describe
+from tideline.notify.base import (
+    AlertMessage,
+    AlertView,
+    Notifier,
+    describe,
+    handling_lines,
+    heads_up_lines,
+)
+from tideline.sides import LABELS, side_of
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +51,11 @@ class StillOpen:
     severity: str
     summary: str
     opened_at: datetime
+
+    @property
+    def side_label(self) -> str:
+        """ "Your side" or "Their side" (tideline.sides)."""
+        return LABELS[side_of(self.check_kind, self.severity)]
 
 
 @dataclass
@@ -121,6 +134,8 @@ class RunSummary:
     fixed: list[Item]
     still_open: list[StillOpen]
     link: str | None
+    # New problems on a client's side with a heads-up for Owen to send.
+    heads_ups: int = 0
 
     @classmethod
     def of(
@@ -133,9 +148,12 @@ class RunSummary:
         ]
         tone: brand.Tone = "down" if critical else ("warn" if new or still_open else "up")
 
+        heads_ups = len([i for i in new if i.view.handling and i.view.handling.heads_up])
         parts = []
         if new:
             parts.append(f"{len(new)} new {'problem' if len(new) == 1 else 'problems'}")
+        if heads_ups:
+            parts.append(f"{heads_ups} {'heads-up' if heads_ups == 1 else 'heads-ups'} to send")
         if fixed:
             parts.append(f"{len(fixed)} fixed")
         subject = "Tideline check: " + ", ".join(parts)
@@ -159,6 +177,7 @@ class RunSummary:
             fixed=fixed,
             still_open=still_open,
             link=base.rstrip("/") + "/" if base else None,
+            heads_ups=heads_ups,
         )
 
 
@@ -169,8 +188,12 @@ def render_text(s: RunSummary) -> str:
         lines.append("New:")
         for item in s.new:
             lines.append(f"  x {item.view.headline} {item.view.summary}")
+            if item.view.handling:
+                lines += [f"    {line}" for line in handling_lines(item.view.handling)]
             if item.view.guidance:
-                lines.append(f"    What to do: {item.view.guidance}")
+                lines.append(f"    {item.view.fix_label}: {item.view.guidance}")
+            if item.view.handling and item.view.handling.heads_up:
+                lines += ["", *heads_up_lines(item.view.handling, indent="    "), ""]
         lines.append("")
     if s.fixed:
         lines.append("Fixed:")
@@ -179,13 +202,17 @@ def render_text(s: RunSummary) -> str:
     if s.still_open:
         lines.append("Still open:")
         lines += [
-            f"  ! {o.site_name}, {brand.check_noun(o.check_kind)}: {o.summary}"
+            f"  ! {o.site_name}, {brand.check_noun(o.check_kind)} ({o.side_label.lower()}): "
+            f"{o.summary}"
             for o in s.still_open
         ]
         lines.append("")
     if s.link:
         lines.append(f"Open in Tideline: {s.link}")
-    lines.append("Tideline checks every site on the 1st and 15th. Alerts go to Owen only.")
+    lines.append(
+        "Tideline checks every site on the 1st and 15th, care plan or not. "
+        "Alerts go to Owen only; Tideline never emails a client."
+    )
     return "\n".join(lines)
 
 

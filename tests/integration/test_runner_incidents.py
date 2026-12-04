@@ -394,3 +394,70 @@ async def test_a_check_that_runs_too_long_is_stopped(sessionmaker, runner, clock
     monkeypatch.setitem(runner_module.DEADLINE_SECONDS, "uptime", 0.05)
     assert await tick(runner, clock, ids["uptime"]) is None
     assert runner.stats["check_errors"] == 1
+
+
+@pytest.mark.parametrize("care_plan", [False, True])
+@respx.mock
+async def test_a_problem_on_the_clients_side_reaches_owen_sorted(
+    sessionmaker, notifier, clock, sleeps, care_plan
+):
+    """A domain renewing in 20 days: the alert carries the site's plan and the
+    result's facts, so the summary can say whose side it is and draft the heads-up."""
+    from tests.unit.test_domain import RDAP, rdap_payload
+    from tideline.notify.base import describe
+
+    async with sessionmaker() as session, session.begin():
+        await seed(
+            session,
+            SitesFile.model_validate(
+                {
+                    "sites": [
+                        {
+                            "name": "Drumkeeran House",
+                            "domain": "drumkeeran.ca",
+                            "care_plan": care_plan,
+                            "checks": {
+                                kind: False
+                                for kind in (
+                                    "uptime",
+                                    "content",
+                                    "tls",
+                                    "dns",
+                                    "email_auth",
+                                    "links",
+                                    "form",
+                                )
+                            },
+                        }
+                    ]
+                }
+            ),
+        )
+        domain_check = await session.scalar(select(Check).where(Check.kind == "domain"))
+    expiry = (clock.current + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    respx.get(RDAP + "drumkeeran.ca").respond(200, json=rdap_payload(expiry))
+
+    async with httpx.AsyncClient() as http:
+        clients = Clients(
+            http=http,
+            pages=PageFetcher(http, cache_seconds=0),
+            now=clock,
+            sleep=sleeps,
+            rdap_base_url=RDAP,
+        )
+        result = await Runner(sessionmaker, clients, notifier).run_check(domain_check.id)
+    assert result is not None and result.status == "warn"
+
+    [msg] = notifier.sent
+    assert (msg.kind, msg.care_plan, msg.site_editor) == ("open", care_plan, True)
+    assert msg.detail is not None and msg.detail["registrar"] == "Webnames.ca Inc."
+    handling = describe(msg).handling
+    assert handling is not None and handling.side == "client"
+    if care_plan:
+        assert handling.heads_up is None
+        assert "care plan" in handling.note
+    else:
+        assert handling.heads_up is not None
+        assert "Your domain, drumkeeran.ca, is due to renew on 7 October 2026, in 20 days." in (
+            handling.heads_up.body
+        )

@@ -8,16 +8,18 @@ behind the same interface, so the incident code never changes.
 """
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from tideline import brand
 from tideline.config import get_settings
 from tideline.observability.logging import log_event
+from tideline.sides import Handling, handling
 
 AlertKind = Literal["open", "escalated", "reminder", "resolved"]
 
@@ -39,6 +41,11 @@ class AlertMessage:
     site_id: int | None = None
     # The incident this alert is about, so it can be recorded once it has been sent.
     incident_id: int | None = None
+    # What decides who fixes it, and what a heads-up says (tideline.sides):
+    # the site's plan, whether it has a site editor, and the result's facts.
+    care_plan: bool = False
+    site_editor: bool = True
+    detail: Mapping[str, Any] | None = None
 
     @property
     def duration(self) -> timedelta | None:
@@ -69,6 +76,15 @@ class AlertView:
     guidance: str | None
     link: str | None
     footer: str
+    # Whose side it is and what Owen does, with the heads-up to send, if any.
+    # None for a fix: nothing more to do.
+    handling: Handling | None = None
+
+    @property
+    def fix_label(self) -> str:
+        """The heading over `guidance`: "The fix, if you do it" when the client
+        is the one to fix it (tideline.sides), else "What to do"."""
+        return self.handling.fix_label if self.handling else "What to do"
 
 
 def describe(msg: AlertMessage, zone: str = "", base_url: str | None = None) -> AlertView:
@@ -136,6 +152,17 @@ def describe(msg: AlertMessage, zone: str = "", base_url: str | None = None) -> 
         if base_url and msg.site_id is not None
         else None,
         footer=footer,
+        handling=None
+        if msg.kind == "resolved"
+        else handling(
+            msg.check_kind,
+            msg.severity,
+            care_plan=msg.care_plan,
+            domain=msg.domain,
+            summary=msg.summary,
+            detail=msg.detail,
+            site_editor=msg.site_editor,
+        ),
     )
 
 
@@ -173,12 +200,34 @@ def render_body(msg: AlertMessage) -> str:
     width = max(len(label) for label, _ in view.facts)
     lines = [view.headline, "", view.summary, ""]
     lines += [f"{label.ljust(width)}  {value}" for label, value in view.facts]
+    if view.handling:
+        lines += ["", *handling_lines(view.handling)]
     if view.guidance:
-        lines += ["", f"What to do: {view.guidance}"]
+        lines += ["", f"{view.fix_label}: {view.guidance}"]
+    if view.handling and view.handling.heads_up:
+        lines += ["", *heads_up_lines(view.handling)]
     if view.link:
         lines += ["", f"Open in Tideline: {view.link}"]
     lines += ["", view.footer]
     return "\n".join(lines)
+
+
+def handling_lines(h: Handling) -> list[str]:
+    """Whose side it is, in plain text: "Their side (their domain). Not on the care plan..."."""
+    return [f"{h.label} ({h.area}). {h.note}", *h.owen_facts]
+
+
+def heads_up_lines(h: Handling, indent: str = "") -> list[str]:
+    """The heads-up to send, between two rules, so it is easy to copy whole."""
+    if h.heads_up is None:
+        return []
+    rule = "-" * 60
+    return [
+        f"{indent}Heads-up to send (copy it, add their name; Tideline never sends it):",
+        f"{indent}{rule}",
+        *(f"{indent}{line}" if line else "" for line in h.heads_up.text.splitlines()),
+        f"{indent}{rule}",
+    ]
 
 
 TEMPLATES = Environment(

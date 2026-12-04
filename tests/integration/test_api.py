@@ -442,3 +442,134 @@ async def test_any_characters_in_a_login_are_refused_not_crashed(client):
 
 async def test_sign_out_is_a_post(client):
     assert (await client.get("/logout")).status_code in (404, 405)
+
+
+# --- whose side (decision 6, Dec 3 2026) ------------------------------------------
+
+
+async def sided(sessionmaker, care_plan: bool = False) -> int:
+    """A site with a problem on each side: its domain renews in 20 days (theirs)
+    and its contact form's endpoint is gone (Owen's)."""
+    now = datetime.now(UTC)
+    async with sessionmaker() as session, session.begin():
+        site = Site(
+            name="Drumkeeran House",
+            domain="drumkeeran.ca",
+            urls=["https://drumkeeran.ca/"],
+            expected_text="Drumkeeran House",
+            care_plan=care_plan,
+        )
+        session.add(site)
+        await session.flush()
+        checks = {
+            kind: Check(site_id=site.id, kind=kind, key=f"{kind}:drumkeeran.ca", interval_seconds=1)
+            for kind in ("uptime", "domain", "form")
+        }
+        session.add_all(checks.values())
+        await session.flush()
+        results = {
+            "uptime": ("ok", {"summary": "Up, HTTP 200 in 210 ms", "total_ms": 210}),
+            "domain": (
+                "warn",
+                {
+                    "summary": "Registration expires in 20 days, on 4 January 2027",
+                    "registrar": "Webnames.ca Inc.",
+                    "expiry": "2027-01-04",
+                    "days_left": 20,
+                    "statuses": ["active"],
+                },
+            ),
+            "form": ("fail", {"summary": "The form posts to /api/enquiry, which returns 404"}),
+        }
+        for kind, (status, detail) in results.items():
+            session.add(
+                CheckResult(
+                    check_id=checks[kind].id,
+                    started_at=now - timedelta(minutes=5),
+                    duration_ms=100,
+                    status=status,
+                    detail=detail,
+                )
+            )
+            if status != "ok":
+                session.add(
+                    Incident(
+                        check_id=checks[kind].id,
+                        opened_at=now - timedelta(minutes=5),
+                        severity="warning" if status == "warn" else "critical",
+                        summary=str(detail["summary"]),
+                        last_alerted_at=now,
+                    )
+                )
+    return site.id
+
+
+async def test_the_api_says_whose_side_each_problem_is_on(client, sessionmaker):
+    site_id = await sided(sessionmaker)
+    [listed] = (await client.get("/sites", headers=auth())).json()
+    assert listed["care_plan"] is False
+
+    site = (await client.get(f"/sites/{site_id}", headers=auth())).json()
+    sides = {c["kind"]: c["side"] for c in site["checks"]}
+    assert sides == {"uptime": None, "domain": "client", "form": "owen"}
+    assert {i["check_kind"]: i["side"] for i in site["open_incident_list"]} == {
+        "domain": "client",
+        "form": "owen",
+    }
+    incidents = (await client.get("/incidents?open=true", headers=auth())).json()
+    assert sorted(i["side"] for i in incidents) == ["client", "owen"]
+
+
+async def test_the_site_page_shows_the_heads_up_to_send(client, sessionmaker):
+    site_id = await sided(sessionmaker)
+    page = (await client.get(f"/sites/{site_id}/view", auth=DASH)).text
+    assert 'Their side <span class="muted">· their domain</span>' in page
+    assert "Not on the care plan: send them the heads-up." in page
+    assert "Registrar on record: Webnames.ca Inc." in page
+    assert 'Your side <span class="muted">· the contact form</span>' in page
+    assert "Yours to fix, free, care plan or not." in page
+    # The heads-up, readable on the page and whole in the box the Copy button copies.
+    assert "Heads-up to send" in page
+    assert "<strong>Subject:</strong> Your domain renews on 4 January" in page
+    assert "Your domain, drumkeeran.ca, is due to renew on 4 January 2027, in 20 days." in page
+    assert 'data-copy="hu-text-' in page and " hidden>Copy</button>" in page
+    assert "Subject: Your domain renews on 4 January\n\nHi,\n\n" in page
+    assert "on the care plan" not in page.split("</h1>")[1].split("</p>")[0]
+    # The check's own advice is headed for whoever fixes it: the client, or Owen if asked.
+    assert "<strong>The fix, if you do it</strong>" in page
+    assert "<strong>What to do</strong>" in page  # the contact form: his
+
+
+async def test_a_care_plan_site_page_has_no_heads_up(client, sessionmaker):
+    site_id = await sided(sessionmaker, care_plan=True)
+    page = (await client.get(f"/sites/{site_id}/view", auth=DASH)).text
+    assert "drumkeeran.ca  ·  watched since " in page
+    assert "  ·  on the care plan</p>" in page
+    assert "They&#39;re on the care plan, so sort it for them. It&#39;s included." in page
+    assert "Heads-up to send" not in page
+    assert "The fix, if you do it" not in page
+
+
+async def test_the_overview_and_incidents_say_whose_side(client, sessionmaker):
+    await sided(sessionmaker)
+    overview = (await client.get("/", auth=DASH)).text
+    assert "Contact form · your side · found" in overview
+    incidents = (await client.get("/incidents/view", auth=DASH)).text
+    assert "their side · found" in incidents and "your side · found" in incidents
+
+
+async def test_a_heads_up_to_send_is_listed_under_needs_you(client, sessionmaker):
+    """A renewal in 20 days is only a warning, but the heads-up can't wait for
+    "when you have time": it is listed with the critical problems."""
+    await sided(sessionmaker)
+    overview = (await client.get("/", auth=DASH)).text
+    assert "Domain · their side, heads-up to send · found" in overview
+    assert "One heads-up to send." in overview
+    assert "warning to look at when you have time" not in overview  # nothing else waits
+
+
+async def test_on_the_care_plan_a_renewal_stays_a_warning(client, sessionmaker):
+    await sided(sessionmaker, care_plan=True)
+    overview = (await client.get("/", auth=DASH)).text
+    assert "heads-up to send" not in overview
+    assert "1 warning" in overview  # bundled: Owen renews it when he has time

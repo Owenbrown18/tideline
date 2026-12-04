@@ -160,32 +160,42 @@ def headline(
     down_names: list[str],
     warning_count: int,
     waiting: bool = False,
+    heads_ups: int = 0,
 ) -> Headline:
     """How things are, in one sentence.
+
+    `warning_count` counts the warnings that can wait; `heads_ups` the ones
+    with a heads-up for Owen to send (tideline.sides), which can't.
 
     >>> headline(11, [], 0).text
     'All 11 sites are up'
     >>> headline(11, ["SOMA Active Health", "Figs & Honey"], 8).text
     'Two sites need you'
+    >>> headline(22, [], 10, heads_ups=1).detail
+    'One heads-up to send. Ten warnings to look at when you have time.'
     """
     if waiting or total == 0:
         return Headline(
             "Waiting for the first checks", "none", "Every site is checked on the 1st and 15th."
         )
+    to_send = ""
+    if heads_ups:
+        notes = "heads-up" if heads_ups == 1 else "heads-ups"
+        to_send = f"{number_word(heads_ups)} {notes} to send."
     if down_names:
         n = len(down_names)
         subject = "One site needs you" if n == 1 else f"{number_word(n)} sites need you"
         up_count = total - n
         rest = f" The other {up_count} {'is' if up_count == 1 else 'are'} up." if up_count else ""
-        return Headline(subject, "down", f"{_join(down_names)}.{rest}")
+        also = f" {to_send}" if to_send else ""
+        return Headline(subject, "down", f"{_join(down_names)}.{rest}{also}")
     everyone = "The site is up" if total == 1 else f"All {total} sites are up"
-    if warning_count:
-        things = "warning" if warning_count == 1 else "warnings"
-        return Headline(
-            everyone,
-            "warn",
-            f"{number_word(warning_count)} {things} to look at when you have time.",
-        )
+    if warning_count or heads_ups:
+        said = [to_send] if to_send else []
+        if warning_count:
+            things = "warning" if warning_count == 1 else "warnings"
+            said.append(f"{number_word(warning_count)} {things} to look at when you have time.")
+        return Headline(everyone, "warn", " ".join(said))
     return Headline(everyone, "up", "Nothing needs you.")
 
 

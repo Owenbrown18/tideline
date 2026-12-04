@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from tideline.db.models import Check, CheckResult, Incident, Site
+from tideline.sides import Side, side_of
 
 # The worst status wins when a site has many checks.
 STATUS_RANK = {"ok": 0, "warn": 1, "fail": 2}
@@ -32,6 +33,13 @@ class CheckStatus:
     duration_ms: int | None
     detail: dict[str, Any] | None = None
 
+    @property
+    def side(self) -> Side | None:
+        """Whose side the problem is on (tideline.sides), or None when there is none."""
+        if self.status in (None, "ok"):
+            return None
+        return side_of(self.kind, self.status)
+
 
 @dataclass
 class SiteStatus:
@@ -42,6 +50,8 @@ class SiteStatus:
     status: str | None  # None until the first result arrives
     open_incidents: int
     checks: list[CheckStatus]
+    care_plan: bool = False
+    site_editor: bool = True
 
     @property
     def problem_summaries(self) -> list[str]:
@@ -189,6 +199,8 @@ async def site_statuses(
                 status=worst,
                 open_incidents=open_counts.get(site.id, 0),
                 checks=site_checks,
+                care_plan=site.care_plan,
+                site_editor=site.site_editor,
             )
         )
     return out
@@ -271,6 +283,12 @@ class IncidentView:
     opened_at: datetime
     resolved_at: datetime | None
     last_alerted_at: datetime | None
+    care_plan: bool = False
+
+    @property
+    def side(self) -> Side:
+        """Whose side the problem is on (tideline.sides)."""
+        return side_of(self.check_kind, self.severity)
 
     @property
     def duration_seconds(self) -> int:
@@ -308,6 +326,7 @@ async def incidents(
             opened_at=incident.opened_at,
             resolved_at=incident.resolved_at,
             last_alerted_at=incident.last_alerted_at,
+            care_plan=site.care_plan,
         )
         for incident, check, site in (await session.execute(query)).all()
     ]

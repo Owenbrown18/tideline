@@ -68,6 +68,7 @@ class ShowcaseSite:
     dns_change_at: int | None = None  # the A record moves (then Owen accepts it)
     no_dmarc: bool = False
     no_spf: bool = False
+    care_plan: bool = False  # on it, their side is Owen's to fix (tideline.sides)
 
 
 SITES = [
@@ -86,7 +87,7 @@ SITES = [
     ),
     ShowcaseSite(
         "Saltspring Pottery Studio", "saltspringpotterystudio.ca", 360, "Webnames.ca Inc.", 95,
-        no_dmarc=True,
+        no_dmarc=True, care_plan=True,
     ),
     ShowcaseSite(
         "Northwind Dental", "northwinddental.ca", 270, "Tucows Domains Inc.", 250,
@@ -122,6 +123,7 @@ def sites_yaml() -> str:
             f"    domain: {site.domain}",
             f'    expected_text: "{site.name}"',
             f"    contact_url: https://{site.domain}/contact",
+            f"    care_plan: {'true' if site.care_plan else 'false'}",
         ]
     return "\n".join(lines) + "\n"
 

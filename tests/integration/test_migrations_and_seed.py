@@ -110,3 +110,57 @@ async def test_removing_a_url_disables_its_checks(sessionmaker):
     assert report.checks_disabled == 2
     async with sessionmaker() as session:
         assert await count(session, Check, Check.enabled.is_(False), Check.key.like("%/menu")) == 2
+
+
+async def test_seed_records_the_care_plan_and_the_site_editor(sessionmaker):
+    """Decision 6 (Dec 3 2026): every site is checked; the plan decides who fixes their side."""
+    async with sessionmaker() as session, session.begin():
+        await seed(session, sites_file(BAKERY, BUILDER | {"site_editor": False}))
+    async with sessionmaker() as session:
+        bakery = await session.scalar(select(Site).where(Site.domain == "davesbakery.ca"))
+        builder = await session.scalar(select(Site).where(Site.domain == "grainconstruction.ca"))
+        # Nobody was on the plan when it was built, so off unless the file says so.
+        assert (bakery.care_plan, bakery.site_editor) == (False, True)
+        assert (builder.care_plan, builder.site_editor) == (False, False)
+
+    async with sessionmaker() as session, session.begin():
+        await seed(session, sites_file(BAKERY | {"care_plan": True}, BUILDER))
+    async with sessionmaker() as session:
+        bakery = await session.scalar(select(Site).where(Site.domain == "davesbakery.ca"))
+        builder = await session.scalar(select(Site).where(Site.domain == "grainconstruction.ca"))
+        assert bakery.care_plan is True
+        assert builder.site_editor is True  # back to the default when the line comes out
+
+
+def test_the_site_list_refuses_a_misspelt_field():
+    """A typo must fail loudly, never quietly leave a client off the plan."""
+    import pydantic
+    import pytest
+
+    with pytest.raises(pydantic.ValidationError, match="careplan"):
+        sites_file(BAKERY | {"careplan": True})
+
+
+async def test_upgrading_an_existing_database_keeps_every_site(tmp_path):
+    """Production's database predates the care plan columns: the migration adds them
+    with their defaults, and every site and its history stay as they were."""
+    import sqlite3
+
+    from alembic.config import Config
+
+    from tests.integration.conftest import REPO
+
+    url = f"sqlite+aiosqlite:///{tmp_path}/old.db"
+    config = Config(str(REPO / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logger"] = False
+    await asyncio.to_thread(command.upgrade, config, "8ee41989e4ea")  # the September schema
+    with sqlite3.connect(tmp_path / "old.db") as db:
+        db.execute(
+            "insert into sites (name, domain, urls, expected_text, active, created_at) "
+            "values ('Daves'' Bakery', 'davesbakery.ca', '[]', null, 1, '2026-09-17 00:00:00')"
+        )
+    await asyncio.to_thread(command.upgrade, config, "head")
+    with sqlite3.connect(tmp_path / "old.db") as db:
+        rows = db.execute("select domain, care_plan, site_editor from sites").fetchall()
+    assert rows == [("davesbakery.ca", 0, 1)]

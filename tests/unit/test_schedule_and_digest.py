@@ -81,7 +81,10 @@ async def test_new_and_fixed_problems_go_out_as_one_email():
     assert "Daves' Bakery's contact form isn't delivering." in text
     assert "What to do: Send one enquiry through the form yourself." in text
     assert "Figs & Honey is back up." in text
-    assert "Figs & Honey, email authentication: No DMARC record" in text
+    assert "Figs & Honey, email authentication (their side): No DMARC record" in text
+    # The new problem is Owen's own (the form): his to fix, free, and no heads-up.
+    assert "Your side (the contact form). Yours to fix, free, care plan or not." in text
+    assert "Heads-up to send" not in text + html
     assert "Checked Tuesday 15 September, 07:00 PDT." in text
     assert "#c0432f" in html  # a new critical problem: the red stripe
     assert "Still open" in html

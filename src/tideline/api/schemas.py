@@ -23,6 +23,10 @@ class CheckOut(BaseModel):
     summary: str | None
     last_checked_at: datetime | None
     duration_ms: int | None
+    # Whose side a problem is on: "owen" (hosting, his accounts, an update:
+    # fixed free) or "client" (their domain, email, DNS, a link to another
+    # website). None when the check passes or has not run (tideline.sides).
+    side: str | None = None
 
     @classmethod
     def of(cls, check: queries.CheckStatus) -> "CheckOut":
@@ -36,6 +40,7 @@ class CheckOut(BaseModel):
             summary=check.summary,
             last_checked_at=check.last_checked_at,
             duration_ms=check.duration_ms,
+            side=check.side,
         )
 
 
@@ -46,6 +51,9 @@ class SiteOut(BaseModel):
     active: bool
     status: str | None
     open_incidents: int
+    # On the care plan, Owen fixes the client's side too; without it, they get
+    # a heads-up (decision 6, Dec 3 2026).
+    care_plan: bool = False
 
     @classmethod
     def of(cls, site: queries.SiteStatus) -> "SiteOut":
@@ -56,6 +64,7 @@ class SiteOut(BaseModel):
             active=site.active,
             status=site.status,
             open_incidents=site.open_incidents,
+            care_plan=site.care_plan,
         )
 
 
@@ -71,6 +80,7 @@ class IncidentOut(BaseModel):
     opened_at: datetime
     resolved_at: datetime | None
     duration_seconds: int
+    side: str
 
     @classmethod
     def of(cls, incident: queries.IncidentView) -> "IncidentOut":
@@ -86,6 +96,7 @@ class IncidentOut(BaseModel):
             opened_at=incident.opened_at,
             resolved_at=incident.resolved_at,
             duration_seconds=incident.duration_seconds,
+            side=incident.side,
         )
 
 

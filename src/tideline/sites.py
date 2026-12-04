@@ -42,6 +42,13 @@ class SiteEntry(BaseModel):
     contact_url: str | None = None
     # False keeps the site and its history but stops checking it.
     active: bool = True
+    # Every site is checked, plan or not (decision 6, Dec 3 2026). The plan
+    # decides what happens about a problem on the client's side: on it, Owen
+    # fixes it; without it, Tideline drafts a heads-up for him to send.
+    care_plan: bool = False
+    # False for a site the client cannot edit themselves (no Keystatic), so a
+    # heads-up about a broken link does not send them to a site editor.
+    site_editor: bool = True
 
     @field_validator("domain")
     @classmethod
@@ -192,6 +199,8 @@ async def seed(session: AsyncSession, sites_file: SitesFile) -> SeedReport:
         if site.active and not entry.active:
             retired.append(site)
         site.active = entry.active
+        site.care_plan = entry.care_plan
+        site.site_editor = entry.site_editor
 
         by_key = {check.key: check for check in site.checks}
         wanted = check_specs(entry, sites_file.defaults)

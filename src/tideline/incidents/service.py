@@ -117,6 +117,9 @@ async def process_result(
         resolved_at=incident.resolved_at,
         site_id=check.site.id,
         incident_id=incident.id,
+        care_plan=check.site.care_plan,
+        site_editor=check.site.site_editor,
+        detail=result.detail,
     )
     try:
         await notifier.send(message)

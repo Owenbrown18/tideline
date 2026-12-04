@@ -171,6 +171,9 @@ def test_json_formatter_includes_structured_fields():
 def test_example_sites_file_is_valid():
     sites = load_sites_file(REPO / "sites.example.yaml")
     assert len(sites.sites) == 2
+    bakery, builder = sites.sites
+    assert (bakery.care_plan, bakery.site_editor) == (False, True)  # the defaults
+    assert (builder.care_plan, builder.site_editor) == (True, False)
 
 
 def test_demo_sites_file_is_valid():

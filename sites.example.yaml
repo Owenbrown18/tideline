@@ -1,4 +1,5 @@
-# Copy to sites.yaml (git-ignored) and list the real sites there.
+# Copy to sites.yaml (git-ignored) and list the real sites there: every live
+# site OBdesign hosts, care plan or not (docs/runbook.md, "Change the site list").
 # Load it with:  uv run tideline seed sites.yaml   (production reads it from SSM at every run)
 #
 # Seeding is idempotent: run it again after any edit. Sites removed from the file
@@ -26,3 +27,9 @@ sites:
     # The contact page. Left out, the form check finds it by following the site's
     # own navigation from the home page. Set to "" for a site with no form at all.
     contact_url: https://example.com/get-in-touch
+    # Whose side a problem is on (README, "Whose side"). On the care plan, Owen
+    # fixes the client's side too and no heads-up is drafted. Default false.
+    care_plan: true
+    # False for a site with no editor of its own, so a heads-up about links to
+    # other sites never tells the client to change them themselves. Default true.
+    site_editor: false

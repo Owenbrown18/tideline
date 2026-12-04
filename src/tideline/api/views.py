@@ -17,6 +17,7 @@ from tideline import brand
 from tideline.api import queries
 from tideline.db.models import Alert, Check, CheckResult, DailyRollup, Site
 from tideline.schedule import next_run
+from tideline.sides import Handling, handling
 
 # How many runs a strip shows: six months at two runs a month.
 STRIP_RUNS = 12
@@ -139,6 +140,12 @@ class NeedsYou:
     check_name: str
     summary: str
     opened_at: datetime
+    # "Your side" or "Their side" (tideline.sides), and whether they're on the plan.
+    side_label: str = ""
+    care_plan: bool = False
+    # A warning with a heads-up to send is listed here too: it waits on Owen.
+    heads_up: bool = False
+    tone: brand.Tone = "down"
 
 
 @dataclass
@@ -161,6 +168,27 @@ _TONE_ORDER = {"down": 0, "warn": 1, "none": 2, "up": 3}
 
 # Response times are averaged over this window: the last few runs.
 RESPONSE_DAYS = 90
+
+
+def incident_handling(
+    incident: queries.IncidentView,
+    site: queries.SiteStatus,
+    latest: queries.CheckStatus | None,
+) -> Handling:
+    """Whose side an open incident is on and what Owen does (tideline.sides).
+
+    The latest result decides, when there is one: a links incident whose
+    own-page links were fixed is down to links to other sites, and the
+    heads-up quotes the latest facts (the expiry date, the broken links)."""
+    return handling(
+        incident.check_kind,
+        latest.status if latest and latest.status else incident.severity,
+        care_plan=site.care_plan,
+        domain=site.domain,
+        summary=incident.summary,
+        detail=latest.detail if latest else None,
+        site_editor=site.site_editor,
+    )
 
 
 async def overview(session: AsyncSession, zone: str = "America/Vancouver") -> Overview:
@@ -205,7 +233,11 @@ async def overview(session: AsyncSession, zone: str = "America/Vancouver") -> Ov
         )
     rows.sort(key=lambda r: (_TONE_ORDER[r.tone], r.name.lower()))
 
+    by_id = {s.id: s for s in sites}
+
     def item(i: queries.IncidentView) -> NeedsYou:
+        site = by_id[i.site_id]
+        h = incident_handling(i, site, {c.key: c for c in site.checks}.get(i.check_key))
         return NeedsYou(
             site_id=i.site_id,
             site_name=i.site_name,
@@ -213,14 +245,26 @@ async def overview(session: AsyncSession, zone: str = "America/Vancouver") -> Ov
             check_name=brand.check_name(i.check_kind),
             summary=i.summary,
             opened_at=i.opened_at,
+            side_label=h.label,
+            care_plan=i.care_plan,
+            heads_up=h.heads_up is not None,
+            tone="down" if i.severity == "critical" else "warn",
         )
 
-    needs_you = [item(i) for i in open_incidents if i.severity == "critical"]
-    warnings = [item(i) for i in open_incidents if i.severity != "critical"]
+    items = [item(i) for i in open_incidents]
+    # Critical first; then a warning with a heads-up to send (a renewal coming up):
+    # it can't wait for "when you have time". The rest are bundled as warnings.
+    needs_you = [n for n in items if n.tone == "down"] + [
+        n for n in items if n.tone == "warn" and n.heads_up
+    ]
+    warnings = [n for n in items if n.tone == "warn" and not n.heads_up]
+    heads_ups = sum(1 for n in items if n.heads_up)
     down_sites = [r.name for r in rows if r.tone == "down"]
     warn_sites = [r for r in rows if r.tone == "warn"]
     waiting = bool(rows) and all(r.tone == "none" for r in rows)
-    head = brand.headline(len(rows), down_sites, len(warnings), waiting=waiting)
+    head = brand.headline(
+        len(rows), down_sites, len(warnings), waiting=waiting, heads_ups=heads_ups
+    )
     upcoming = next_run(datetime.now(UTC), zone)
     if head.tone == "none":
         # Say exactly when, rather than "soon".
@@ -273,6 +317,8 @@ class IncidentPanel:
     timeline: list[TimelineEntry]
     guidance: str
     can_accept_dns: bool
+    # Whose side, what Owen does, and the heads-up to send, if any.
+    handling: Handling | None = None
 
 
 @dataclass
@@ -293,6 +339,7 @@ class SitePage:
     runs: int
     passing: int
     enabled: int
+    care_plan: bool = False
 
 
 ALERT_WORDS = {
@@ -358,6 +405,7 @@ async def site_page(
     )
 
     open_views = await queries.incidents(session, open_only=True, site_id=site_id)
+    latest_by_key = {c.key: c for c in site.checks}
     panels = []
     for incident in open_views:
         alerts = list(
@@ -370,6 +418,7 @@ async def site_page(
         card = next((c for c in cards if c.kind == incident.check_kind), None)
         if card and card.last_checked_at and card.last_checked_at > incident.opened_at:
             timeline.append(TimelineEntry(card.last_checked_at, "Checked again. Still failing."))
+        latest = latest_by_key.get(incident.check_key)
         panels.append(
             IncidentPanel(
                 id=incident.id,
@@ -381,6 +430,7 @@ async def site_page(
                 timeline=sorted(timeline, key=lambda e: e.at),
                 guidance=brand.GUIDANCE.get(incident.check_kind, ""),
                 can_accept_dns=incident.check_kind == "dns",
+                handling=incident_handling(incident, site, latest),
             )
         )
 
@@ -424,6 +474,7 @@ async def site_page(
         runs=runs,
         passing=passing,
         enabled=len(cards),
+        care_plan=site.care_plan,
     )
 
 

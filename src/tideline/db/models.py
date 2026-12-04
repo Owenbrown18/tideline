@@ -90,6 +90,12 @@ class Site(Base):
     expected_text: Mapped[str | None] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    # On the care plan, a problem on the client's side is Owen's to fix; without
+    # it, he sends them a heads-up (tideline.sides, decision 6, Dec 3 2026).
+    care_plan: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Whether the client can change the site themselves (Keystatic), which a
+    # heads-up about a broken link to another website says, or doesn't.
+    site_editor: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
 
     checks: Mapped[list["Check"]] = relationship(back_populates="site")
 

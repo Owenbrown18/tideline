@@ -140,3 +140,18 @@ def test_favicon_period_is_the_status_shape(state, shape):
 def test_nothing_written_uses_em_dashes():
     words = [*brand.GUIDANCE.values(), *brand.FAILING.values(), brand.TAGLINE]
     assert not any("—" in w for w in words)
+
+
+@pytest.mark.parametrize(
+    ("down", "warnings", "heads_ups", "tone", "detail"),
+    [
+        ([], 10, 1, "warn", "One heads-up to send. Ten warnings to look at when you have time."),
+        ([], 0, 2, "warn", "Two heads-ups to send."),
+        (["SOMA"], 3, 1, "down", "SOMA. The other 21 are up. One heads-up to send."),
+    ],
+)
+def test_a_heads_up_to_send_is_in_the_headline(down, warnings, heads_ups, tone, detail):
+    """A warning with a heads-up for Owen to send (tideline.sides) can't wait
+    for "when you have time", so the headline says so on its own."""
+    head = brand.headline(22, down, warnings, heads_ups=heads_ups)
+    assert (head.tone, head.detail) == (tone, detail)

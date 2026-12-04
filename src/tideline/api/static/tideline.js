@@ -1,4 +1,4 @@
-// Tideline's one script. Every page works without it; this adds three things.
+// Tideline's one script. Every page works without it; this adds four things.
 (() => {
   // 1. The header tucks away while scrolling down and slides back on the way up.
   const header = document.querySelector(".top");
@@ -29,7 +29,34 @@
     else window.location.href = row.dataset.href;
   });
 
-  // 3. Reports open in a dialog, ready to save as a PDF.
+  // 3. A heads-up to send copies in one click (the button stays hidden without this script;
+  //    the text can still be selected by hand). If the browser refuses the clipboard (a
+  //    window without focus, a strict setting), the words are selected instead, for Cmd+C.
+  document.querySelectorAll("button[data-copy]").forEach((button) => {
+    const source = document.getElementById(button.dataset.copy);
+    if (!source) return;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard) throw new Error("no clipboard");
+        await navigator.clipboard.writeText(source.value);
+        button.textContent = "Copied";
+      } catch {
+        const shown = button.closest(".heads-up")?.querySelector(".heads-up-text");
+        if (shown) {
+          const range = document.createRange();
+          range.selectNodeContents(shown);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        button.textContent = "Selected: press Cmd+C";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 2500);
+    });
+  });
+
+  // 4. Reports open in a dialog, ready to save as a PDF.
   const dialog = document.getElementById("report-dialog");
   if (!dialog || typeof dialog.showModal !== "function") return;
   const frame = dialog.querySelector("iframe");

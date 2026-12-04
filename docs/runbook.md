@@ -71,6 +71,32 @@ A migration is not undone by this; so far every migration only adds things, so
 older code keeps working against a newer database.
 
 ## Change the site list
+**Every live site OBdesign hosts is on the list, care plan or not** (Hosting &
+Handover Plan, decision 6, Dec 3 2026). Add a site the day it goes live on its
+own domain; set `active: false` (never delete it) when its owner leaves
+OBdesign's hosting, which keeps its history and closes its incidents.
+
+Two fields say how a problem on the client's side is handled (README, "Whose
+side"; both optional):
+
+```yaml
+  - name: Saltspring Pottery Studio
+    domain: saltspringpottery.ca
+    expected_text: "Saltspring Pottery"
+    care_plan: true      # on the care plan: Owen fixes their side too, no heads-up
+    site_editor: false   # no editor of their own: a links heads-up won't mention one
+```
+
+`care_plan` defaults to false and `site_editor` to true. Change `care_plan` the
+day a client joins or leaves the plan.
+
+**Only after the Dec 3 2026 code is deployed** may the list carry either field:
+the code before it refuses any field it doesn't know, so the whole run would
+fail (the "run failed" alarm). Once it is deployed, add `site_editor: false` to
+the four sites with no editor (Adrienne Hughes, Maid In Victoria, Suzanne Gay
+Music, Nicol Construction) and `care_plan: true` for anyone on the plan, then
+push the list.
+
 `sites.yaml` is not in git. Production reads it from Parameter Store at the
 start of every run:
 
@@ -81,7 +107,7 @@ aws ssm put-parameter --name /sitewatch/sites_yaml --type SecureString --overwri
 
 The comment lines stay in the file and are left out of the push: a standard
 parameter holds at most 4,096 characters, and on Dec 3 2026 the file reached
-4,101 with them (2,388 without). Kathleen Collins and Pinto Goods & Refillery
+4,101 with them (2,388 without; 2,847 at 22 sites the same evening). Kathleen Collins and Pinto Goods & Refillery
 sat in the file but not in production for days because of it, until Alli Brodie
 Art's launch pushed all three. Check what's live with
 `aws ssm get-parameter --name /sitewatch/sites_yaml --with-decryption --query Parameter.Value --output text`.
@@ -173,6 +199,33 @@ aws lambda invoke --function-name tideline-run --cli-binary-format raw-in-base64
 ```
 
 Reports are also pages: `https://status.obwebdesign.ca/reports/<site_id>/2026-09`.
+
+## A heads-up to send
+When a problem is on the client's side and they are not on the care plan, the
+run summary says "1 heads-up to send" in its subject and carries the email
+under the problem. The same words are on the site's page in the dashboard,
+with a Copy button (if the browser refuses the clipboard, the button selects
+the words for Cmd+C instead). Tideline never sends it.
+
+1. **Check the facts first.** For a domain, look it up yourself (the
+   registrar's site, or `whois`): a renewal on auto-renew with a good card
+   needs no email. When the registrar on record is a wholesaler (Open
+   Provider, Tucows, CentralNic), the summary says so and the heads-up says
+   "wherever you registered it"; if you know where they sign in (often
+   Hostinger for a .ca), put that in.
+2. **Send it from `owenbrown@obwebdesign.ca`**, to the address in the client's
+   vault note (`email`, or `news_email`), opening with their name (`news_hi`).
+   Change "Hi," to "Hi Dan,". Nothing else needs changing.
+3. **A client you text instead** (`news_off`, like Nicol Construction): say the
+   same thing in a text, or just renew it if the card is yours.
+4. If they ask you to do it: it's $40 an hour, logged as a change request in
+   their note.
+
+A heads-up comes with the run that finds the problem, and again only if it
+gets worse (a renewal 20 days out is a warning; under 7 days it turns critical,
+and that heads-up says to renew today). In between, the problem sits on each
+summary's "still open" list, and the dashboard's copy always quotes the latest
+check (the days left, the links still broken).
 
 ## The dashboard's address
 `status.obwebdesign.ca` is a CNAME at Hostinger to CloudFront. CloudFront's own

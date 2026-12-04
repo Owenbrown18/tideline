@@ -44,7 +44,18 @@
         <td style="padding:12px 0;font-family:{{ sans }};font-size:15px;line-height:1.55;color:#1e1e1e;">
           <strong style="font-weight:600;">{{ i.view.headline }}</strong><br>
           <span style="color:#3a403e;">{{ i.view.summary }}</span>
-          {% if i.view.guidance %}<br><span style="font-size:14px;color:#636c68;"><strong style="font-weight:600;color:#3a403e;">What to do.</strong> {{ i.view.guidance }}</span>{% endif %}
+          {% set h = i.view.handling %}
+          {% if h %}<br><span style="font-size:14px;color:#636c68;"><strong style="font-weight:600;color:{{ '#0b1826' if h.side == 'owen' else '#a8740f' }};">{{ h.label }}</strong> ({{ h.area }}). {{ h.note }}{% for fact in h.owen_facts %} {{ fact }}{% endfor %}</span>{% endif %}
+          {% if i.view.guidance %}<br><span style="font-size:14px;color:#636c68;"><strong style="font-weight:600;color:#3a403e;">{{ i.view.fix_label }}.</strong> {{ i.view.guidance }}</span>{% endif %}
+          {% if h and h.heads_up %}
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0 4px;border:1px solid #e3e0d8;border-left:3px solid #a8740f;border-radius:4px;background:#fbfaf7;">
+            <tr><td style="padding:14px 16px;font-family:{{ sans }};font-size:14px;line-height:1.55;color:#1e1e1e;">
+              <div style="{{ label }}padding-bottom:8px;">Heads-up to send · copy it, add their name</div>
+              <p style="margin:0 0 10px;"><strong style="font-weight:600;">Subject:</strong> {{ h.heads_up.subject }}</p>
+              {% for para in h.heads_up.paragraphs %}<p style="margin:0 0 10px;">{% for line in para %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endfor %}
+            </td></tr>
+          </table>
+          {% endif %}
         </td>
       </tr>
     </table>
@@ -73,7 +84,7 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #efede8;">
       <tr>
         <td width="24" valign="top" style="padding:14px 0 0;">{{ shape('down' if o.severity == 'critical' else 'warn') }}</td>
-        <td style="padding:11px 0;font-family:{{ sans }};font-size:14px;line-height:1.5;color:#3a403e;"><strong style="font-weight:600;color:#1e1e1e;">{{ o.site_name }}, {{ check_noun(o.check_kind) }}</strong><br>{{ o.summary }}</td>
+        <td style="padding:11px 0;font-family:{{ sans }};font-size:14px;line-height:1.5;color:#3a403e;"><strong style="font-weight:600;color:#1e1e1e;">{{ o.site_name }}, {{ check_noun(o.check_kind) }}</strong> <span style="font-size:12px;color:#636c68;">· {{ o.side_label|lower }}</span><br>{{ o.summary }}</td>
       </tr>
     </table>
     {% endfor %}
@@ -90,7 +101,7 @@
     {% endif %}
   </td></tr>
 
-  <tr><td style="padding:18px 36px 22px;background:#f7f6f3;font-family:{{ sans }};font-size:12px;line-height:1.55;color:#636c68;">Tideline checks every site on the 1st and 15th. You get this email only when something changed. Alerts go to Owen only; Tideline never emails a client.</td></tr>
+  <tr><td style="padding:18px 36px 22px;background:#f7f6f3;font-family:{{ sans }};font-size:12px;line-height:1.55;color:#636c68;">Tideline checks every site on the 1st and 15th, care plan or not. You get this email only when something changed. Your side is yours to fix, free; their side gets a heads-up you send yourself, or a fix if they're on the care plan. Tideline never emails a client.</td></tr>
 
 </table>
 </td></tr>

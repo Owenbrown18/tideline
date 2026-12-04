@@ -4,7 +4,7 @@
 
 {% block hero %}
 {% set response = ('Response', p.uptime.p50_ms, ' ms') if p.uptime.p50_ms is not none else ('Response', '–') %}
-{% call m.hero(p.name, p.headline, p.tone, p.domain ~ '  ·  ' ~ p.subline,
+{% call m.hero(p.name, p.headline, p.tone, p.domain ~ '  ·  ' ~ p.subline ~ ('  ·  on the care plan' if p.care_plan else ''),
                [('Passing', p.passing ~ '/' ~ p.enabled), ('Up at', (p.up_runs ~ '/' ~ p.runs) if p.runs else '–'), response]) %}
   <a class="btn btn-ghost" href="https://{{ p.domain }}/" rel="noopener" target="_blank">Visit site</a>
   <a class="btn btn-light" href="/reports/{{ p.id }}/{{ now|local('%Y-%m') }}" data-report="{{ p.name }}, {{ now|local('%B %Y') }}">{{ now|local('%B') }} report</a>
@@ -64,8 +64,30 @@
         <li><span class="mono">{{ e.at|local('%a %H:%M') }}</span><span>{{ e.text }}</span></li>
         {% endfor %}
       </ol>
+      {% set h = i.handling %}
+      {% if h %}
+      <div class="todo side side-{{ h.side }}">
+        <strong>{{ h.label }} <span class="muted">· {{ h.area }}</span></strong>
+        <p>{{ h.note }}</p>
+        {% for fact in h.owen_facts %}<p class="muted">{{ fact }}</p>{% endfor %}
+      </div>
+      {% endif %}
+      {% if h and h.heads_up %}
+      <div class="heads-up" aria-labelledby="hu-{{ i.id }}">
+        <div class="heads-up-head">
+          <strong id="hu-{{ i.id }}">Heads-up to send</strong>
+          <button class="btn" type="button" data-copy="hu-text-{{ i.id }}" hidden>Copy</button>
+        </div>
+        <p class="muted">Add their name and send it yourself. Tideline never sends it.</p>
+        <div class="heads-up-text">
+          <p><strong>Subject:</strong> {{ h.heads_up.subject }}</p>
+          {% for para in h.heads_up.paragraphs %}<p>{% for line in para %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endfor %}
+        </div>
+        <textarea id="hu-text-{{ i.id }}" hidden readonly>{{ h.heads_up.text }}</textarea>
+      </div>
+      {% endif %}
       <div class="todo">
-        <strong>What to do</strong>
+        <strong>{{ h.fix_label if h else "What to do" }}</strong>
         <p>{{ i.guidance }}</p>
         {% if i.can_accept_dns and not demo %}
         <form method="post" action="/sites/{{ p.id }}/dns-baseline/accept-form">

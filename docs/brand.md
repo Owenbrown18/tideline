@@ -92,6 +92,61 @@ uses `CLIENT_WORDS` in `reports/monthly.py` ("The contact form can deliver"),
 never check names, and only critical incidents appear under "What happened".
 Standing gaps like a missing DMARC record show in "What was watched" instead.
 
+### Whose side
+
+Every problem Owen sees says whose it is, in the same two words everywhere:
+**Your side** (navy, the site Owen built and hosts) and **Their side** (amber,
+what the client owns). Then one sentence on what happens: "Yours to fix, free,
+care plan or not." / "They're on the care plan, so sort it for them. It's
+included." / "Not on the care plan: send them the heads-up. They fix it, or you
+do at $40 an hour." When there is nothing to send, say why ("A gap that breaks
+nothing today, so nothing to send").
+
+### A heads-up to a client
+
+The one thing Tideline writes in Owen's voice to a client, for Owen to send
+himself (`src/tideline/heads_up.py`). The rules:
+
+- **What it is, what to do, and that Owen can sort it at $40 an hour.** Three
+  or four short paragraphs between "Hi," and "Thanks, Owen".
+- **Opens the same way every time:** "A quick heads-up from the check I run on
+  your website twice a month." It says where the news comes from without a
+  product name.
+- **No sales pitch.** Never the care plan, never "upgrade", never urgency the
+  facts don't carry. A renewal 20 days out says "worth taking a minute"; one
+  that lapses this week says "today".
+- **Jargon gets a few words saying what it is**, once: "SPF is a setting on
+  your domain that tells other mail servers which services may send email for
+  you." "Wherever your domain's settings (its DNS) are managed."
+- **What breaks, in their terms:** "your website and any email addresses on it
+  stop working", "messages you send can land in people's spam folders".
+- **Only true, checkable facts.** The domain, the date, the days left, the link
+  and the page it's on. A registrar is named only when it's the company they
+  sign in to; never a wholesaler they've never heard of.
+- **No em dashes**, no exclamation marks, no "just".
+- "Hi," is left for Owen to make "Hi Dan,". Tideline doesn't know their name,
+  on purpose.
+
+The full renewal heads-up, as a test checks it word for word
+(`tests/unit/test_sides_and_heads_up.py`):
+
+```
+Subject: Your domain renews on 4 January
+
+Hi,
+
+A quick heads-up from the check I run on your website twice a month.
+
+Your domain, drumkeeran.ca, is due to renew on 4 January 2027, in 20 days. It's registered with Webnames.
+
+If the card on your Webnames account has expired or changed since it last renewed, the renewal won't go through, and if the domain lapses, your website and any email addresses on it stop working. It's worth taking a minute to sign in to Webnames and check the card, or to renew it early.
+
+If you'd rather I take care of it, I'm happy to, at $40 an hour.
+
+Thanks,
+Owen
+```
+
 ## Layout
 
 - Paper page, Deep header with the gradient hero.
